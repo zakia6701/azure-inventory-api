@@ -1,0 +1,31 @@
+[project]
+name = "azure-inventory-api"
+version = "1.1.0"
+description = "REST API for inventory tracking, deployed to Azure App Service with Terraform and GitHub Actions"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Zaki Ahmed" }]
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --strict-markers"
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+# conftest.py sets DB_PATH before importing the app, on purpose.
+"tests/conftest.py" = ["E402"]

@@ -1,0 +1,7 @@
+# Copy to backend.hcl and fill in, then: terraform init -backend-config=backend.hcl
+# backend.hcl is gitignored. The values come from `terraform output` in ./bootstrap.
+resource_group_name  = "rg-tfstate"
+storage_account_name = "sttfstateCHANGEME"
+container_name       = "tfstate"
+key                  = "inventory-api.tfstate"
+use_azuread_auth     = true

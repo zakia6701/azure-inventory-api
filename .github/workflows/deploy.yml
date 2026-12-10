@@ -1,0 +1,116 @@
+name: Deploy
+
+# Deploys to Azure App Service on every green push to main.
+#
+# Authentication uses OIDC federated credentials, not a stored publish
+# profile or client secret: GitHub mints a short-lived token per run and
+# Entra ID trusts it. Nothing long-lived is kept in this repo.
+#
+# Required repository secrets:
+#   AZURE_CLIENT_ID        app registration (federated credential on this repo)
+#   AZURE_TENANT_ID
+#   AZURE_SUBSCRIPTION_ID
+#   AZURE_WEBAPP_NAME      the web_app_name output from terraform
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Check deploy is configured
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      # Keeps the workflow green on a clone that has no Azure wired up,
+      # instead of showing a failed badge for a missing secret.
+      - id: check
+        run: |
+          if [ -n "${{ secrets.AZURE_CLIENT_ID }}" ] && [ -n "${{ secrets.AZURE_WEBAPP_NAME }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Azure secrets are not set, skipping deploy."
+          fi
+
+  test:
+    name: Tests
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - run: python -m pytest -q
+
+  deploy:
+    name: Deploy to App Service
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.webapp-url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build deployment package
+        run: |
+          mkdir -p dist
+          cp -r app requirements.txt dist/
+          # Oryx installs requirements.txt on the server, so no vendored
+          # packages and no test files ship to production.
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          package: dist
+
+      - name: Smoke test /health
+        run: |
+          URL="https://${{ secrets.AZURE_WEBAPP_NAME }}.azurewebsites.net/health"
+          echo "Polling $URL"
+          # A cold F1 instance can take a while to answer the first request.
+          for attempt in $(seq 1 20); do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 20 "$URL" || true)
+            if [ "$code" = "200" ]; then
+              echo "Healthy on attempt $attempt:"
+              cat /tmp/body
+              exit 0
+            fi
+            echo "attempt $attempt: HTTP $code"
+            sleep 15
+          done
+          echo "::error::Deploy finished but /health never returned 200."
+          exit 1
+
+      - name: Azure logout
+        if: always()
+        run: az logout || true

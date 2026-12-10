@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is gitignored.
+# subscription_id is read from ARM_SUBSCRIPTION_ID when left unset.
+resource_group_name = "rg-inventory-api"
+location            = "eastus"
+app_name_prefix     = "inventory-api"
+sku_name            = "F1"

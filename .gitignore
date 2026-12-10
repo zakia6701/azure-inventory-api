@@ -11,7 +11,19 @@ venv/
 .terraform/
 *.tfstate
 *.tfstate.backup
+# Real values, including the state storage account name
+backend.hcl
+*.tfvars
+!*.tfvars.example
+crash.log
 
+# Local database
 *.db
 
-*.db
+# Test and build output
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
